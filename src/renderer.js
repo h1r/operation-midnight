@@ -906,8 +906,34 @@ export class GameRenderer {
       this.drawEnemy(ctx, e, t);
     }
 
+    // Couch proximity danger level (0..1)
+    let dangerLevel = 0;
+    for (const e of state.enemies) {
+      if (!e || e.hp <= 0) continue;
+      const lut = e.isAir ? null : this.pathLuts[e.pathId];
+      const prog = lut && lut.total > 0 ? e.dist / lut.total : 0;
+      const dGoal = Math.hypot(e.x - mapDef.goal.x, e.y - mapDef.goal.y);
+      if (prog >= 0.78 || dGoal <= 95) {
+        const pFactor = prog >= 0.78 ? (prog - 0.78) / 0.22 : 0;
+        const dFactor = dGoal <= 95 ? (95 - dGoal) / 95 : 0;
+        dangerLevel = Math.max(dangerLevel, Math.min(1, Math.max(pFactor, dFactor)));
+      }
+    }
+    if (dangerLevel > 0) {
+      const dPulse = state.reducedMotion ? 0.75 : 0.55 + 0.45 * Math.sin(t * 7.5);
+      const alpha = (0.14 + 0.26 * dangerLevel) * dPulse;
+      const arch = mapDef.architecture;
+      const dGrad = ctx.createLinearGradient(0, arch.wallBottom, 0, arch.wallBottom - 84);
+      dGrad.addColorStop(0, `rgba(242, 92, 92, ${alpha.toFixed(3)})`);
+      dGrad.addColorStop(1, 'rgba(242, 92, 92, 0)');
+      ctx.save();
+      ctx.fillStyle = dGrad;
+      ctx.fillRect(arch.wallLeft, arch.wallBottom - 84, arch.wallRight - arch.wallLeft, 84);
+      ctx.restore();
+    }
+
     // Couch Fortress Shield Crest (animated glow over sofa center)
-    this.drawCouchCrest(ctx, mapDef.goal, state.couchShields, state.cozyHP, t);
+    this.drawCouchCrest(ctx, mapDef.goal, state.couchShields, state.cozyHP, t, dangerLevel);
 
     // Pulsing NYE String Lights (additive warm glow)
     this.drawStringLights(ctx, t);
@@ -1030,7 +1056,7 @@ export class GameRenderer {
   drawBarricade(ctx, tw, t) {
     const b = tw.barricade;
     const hpRatio = Math.max(0, b.hp / b.maxHp);
-    const puff = Math.sin(t * 2.5 + tw.x) * 0.8;
+    const puff = Math.sin(t * 2.5 + tw.x) * 0.8 + (tw.recoil || 0) * 2.5;
     ctx.save();
     ctx.translate(b.x, b.y);
     ctx.fillStyle = 'rgba(32, 20, 12, 0.25)';
@@ -1250,6 +1276,28 @@ export class GameRenderer {
       ctx.arc(px, 14.5, 2.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+    }
+
+    // Overclock outer gold ring & +N pill badge
+    const oc = tw.overclock || 0;
+    if (oc > 0) {
+      ctx.strokeStyle = 'rgba(255, 224, 130, 0.78)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 17.5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#3B2814';
+      ctx.strokeStyle = '#FFE082';
+      ctx.lineWidth = 1.2;
+      this.roundRect(ctx, 3.5, -18, 16, 11.5, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFE082';
+      ctx.font = '900 8px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`+${oc}`, 11.5, -12);
     }
     ctx.restore();
   }
@@ -1570,7 +1618,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  drawCouchCrest(ctx, goal, shields, hp, t) {
+  drawCouchCrest(ctx, goal, shields, hp, t, dangerLevel = 0) {
     const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
     const cx = goal.x;
     const cy = goal.y - 3;
@@ -1583,6 +1631,17 @@ export class GameRenderer {
     ctx.beginPath();
     ctx.arc(cx, cy, 28, 0, Math.PI * 2);
     ctx.fill();
+
+    // Crimson-amber danger halo when enemies approach the couch
+    if (dangerLevel > 0) {
+      const dPulse = 0.55 + 0.45 * Math.sin(t * 7.5);
+      const alertR = 22 + dangerLevel * 12 + dPulse * 4;
+      ctx.strokeStyle = `rgba(255, 112, 92, ${((0.4 + 0.5 * dangerLevel) * dPulse).toFixed(3)})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, alertR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Brass shield crest
     ctx.translate(cx, cy);

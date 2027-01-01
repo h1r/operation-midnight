@@ -70,6 +70,9 @@ function bootGame() {
     selectedPadId: null,
     previewTower: null,
     selectedTowerId: null,
+    sellConfirmTowerId: null,
+    sellConfirmTimer: null,
+    lastIntelKey: '',
     loadout: {
       mapId: 'living_room',
       stanceId: 'macro',
@@ -86,6 +89,14 @@ function bootGame() {
     rafId: 0,
     lastFrame: 0,
   };
+
+  function clearSellConfirm() {
+    if (uiState.sellConfirmTimer) {
+      clearTimeout(uiState.sellConfirmTimer);
+      uiState.sellConfirmTimer = null;
+    }
+    uiState.sellConfirmTowerId = null;
+  }
 
   const sound = new SoundEngine();
   const canvas = $('game-canvas');
@@ -106,7 +117,7 @@ function bootGame() {
   // ---- Toasts & Banners ----
 
   function enqueueBanter(item) {
-    if (item.combo) {
+    if (item.combo || item.preview) {
       if (uiState.banterHideTimer) clearTimeout(uiState.banterHideTimer);
       if (uiState.banterNextTimer) clearTimeout(uiState.banterNextTimer);
       uiState.banterHideTimer = null;
@@ -142,10 +153,11 @@ function bootGame() {
     toast.classList.toggle('combo-toast', Boolean(next.combo));
     toast.classList.add('visible');
 
+    const dur = next.combo ? 3800 : next.preview ? 2800 : 3200;
     uiState.banterHideTimer = setTimeout(() => {
       toast.classList.remove('visible');
       uiState.banterNextTimer = setTimeout(() => pumpBanter(), 220);
-    }, next.combo ? 3800 : 3200);
+    }, dur);
   }
 
   function showBanner(text, durSec = 2.0) {
@@ -206,6 +218,16 @@ function bootGame() {
       `;
       btn.addEventListener('click', () => {
         if (engine.fsm !== 'PLAYING') return;
+        if (engine.wavePhase !== 'active') {
+          if (sound) sound.uiTap();
+          enqueueBanter({
+            speakers: [s.id],
+            name: `${s.fullName} • ${s.abilityName} (${engine.getSquadBaseCooldown(s.id)}s CD)`,
+            line: `${s.shortDesc} (Tap during wave)`,
+            preview: true,
+          });
+          return;
+        }
         engine.castSquad(s.id);
       });
       row.appendChild(btn);
@@ -231,6 +253,7 @@ function bootGame() {
   // ---- Drawers (Build & Inspector) ----
 
   function closeDrawers() {
+    clearSellConfirm();
     uiState.selectedPadId = null;
     uiState.previewTower = null;
     uiState.selectedTowerId = null;
@@ -239,6 +262,7 @@ function bootGame() {
   }
 
   function openBuildDrawer(padId) {
+    clearSellConfirm();
     uiState.selectedTowerId = null;
     $('inspector-drawer').classList.remove('open');
     uiState.selectedPadId = padId;
@@ -296,6 +320,7 @@ function bootGame() {
   }
 
   function openInspector(towerUid) {
+    clearSellConfirm();
     uiState.selectedPadId = null;
     uiState.previewTower = null;
     $('build-drawer').classList.remove('open');
@@ -312,14 +337,33 @@ function bootGame() {
     }
     const def = TOWERS[tw.type];
     const eff = engine.getTowerEffectiveStats(tw);
+    const oc = tw.overclock || 0;
     const branchLabel = tw.branch ? ` • ${def.branches[tw.branch].name}` : '';
-    $('insp-title').textContent = `${TOWER_ICONS[tw.type]} ${def.name} (L${tw.level}${branchLabel})`;
-    $('insp-stats').innerHTML = `
-      <span>DMG ${Math.round(eff.damage)}</span>
-      <span>RNG ${Math.round(eff.range)}</span>
-      <span>KILLS ${tw.kills}</span>
-      <span>TOT ${Math.round(tw.totalDamage)}</span>
-    `;
+    const ocLabel = oc > 0 ? ` • OC +${oc}` : '';
+    $('insp-title').textContent = `${TOWER_ICONS[tw.type]} ${def.name} (L${tw.level}${branchLabel}${ocLabel})`;
+    if (tw.type === 'kettle') {
+      $('insp-stats').innerHTML = `
+        <span>DPS ${Math.round(eff.damage)}</span>
+        <span>RNG ${Math.round(eff.range)}</span>
+        <span>KILLS ${tw.kills}</span>
+        <span>TOT ${Math.round(tw.totalDamage)}</span>
+      `;
+    } else if (tw.type === 'blanket') {
+      const holdHp = tw.barricade ? `${Math.round(tw.barricade.hp)}/${tw.barricade.maxHp}` : eff.barricadeHP;
+      $('insp-stats').innerHTML = `
+        <span>HOLD ${holdHp}</span>
+        <span>DMG ${Math.round(eff.damage)}</span>
+        <span>KILLS ${tw.kills}</span>
+        <span>TOT ${Math.round(tw.totalDamage)}</span>
+      `;
+    } else {
+      $('insp-stats').innerHTML = `
+        <span>DMG ${Math.round(eff.damage)}</span>
+        <span>RNG ${Math.round(eff.range)}</span>
+        <span>KILLS ${tw.kills}</span>
+        <span>TOT ${Math.round(tw.totalDamage)}</span>
+      `;
+    }
 
     const actions = $('insp-actions');
     actions.innerHTML = '';
@@ -332,6 +376,7 @@ function bootGame() {
       btn.disabled = engine.warmth < cost;
       btn.innerHTML = `<span>Upgrade to L2 (${fmtCost(cost)})</span><span class="branch-sub">${def.l2Desc}</span>`;
       btn.addEventListener('click', () => {
+        clearSellConfirm();
         if (engine.upgradeTower(tw.uid)) renderInspector();
       });
       actions.appendChild(btn);
@@ -345,22 +390,37 @@ function bootGame() {
         btn.disabled = engine.warmth < cost;
         btn.innerHTML = `<span>${bKey}: ${b.name} (${fmtCost(cost)})</span><span class="branch-sub">${b.shortDesc}</span>`;
         btn.addEventListener('click', () => {
+          clearSellConfirm();
           if (engine.upgradeTower(tw.uid, bKey)) renderInspector();
         });
         actions.appendChild(btn);
       }
     } else {
-      const maxed = document.createElement('div');
-      maxed.className = 'inspector-btn upgrade-primary';
-      maxed.style.cursor = 'default';
-      maxed.innerHTML = `<span>MAXED — ${def.branches[tw.branch].name}</span><span class="branch-sub">${def.branches[tw.branch].shortDesc}</span>`;
-      actions.appendChild(maxed);
+      const ocCost = engine.getOverclockCost(tw);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'inspector-btn upgrade-primary overclock-btn tabular';
+      btn.disabled = engine.warmth < ocCost;
+      btn.innerHTML = `<span>Overclock +${oc + 1} (${fmtCost(ocCost)})</span><span class="branch-sub">${def.branches[tw.branch].name} • +15% dmg, +5% rate${tw.type === 'blanket' ? ', +25% HP' : tw.type === 'nyquil' ? ', +2% slow' : ''}</span>`;
+      btn.addEventListener('click', () => {
+        clearSellConfirm();
+        if (engine.overclockTower(tw.uid)) renderInspector();
+      });
+      actions.appendChild(btn);
     }
 
     const tMap = { first: 'First', strong: 'Strong', bio: 'Bio', social: 'Social' };
-    $('btn-target-mode').textContent = `Target: ${tMap[tw.targetPriority] || 'First'}`;
+    const targetBtn = $('btn-target-mode');
+    targetBtn.classList.toggle('hidden', tw.type === 'nyquil' || tw.type === 'blanket');
+    targetBtn.textContent = `Target: ${tMap[tw.targetPriority] || 'First'}`;
+
     const refund = engine.getSellRefund(tw);
-    $('btn-sell-tower').innerHTML = `Sell (${fmtCost(refund, '+')})`;
+    const sellBtn = $('btn-sell-tower');
+    const isConfirming = uiState.sellConfirmTowerId === tw.uid;
+    sellBtn.classList.toggle('confirming', isConfirming);
+    sellBtn.innerHTML = isConfirming
+      ? `Confirm Sell? (${fmtCost(refund, '+')})`
+      : `Sell (${fmtCost(refund, '+')})`;
   }
 
   // ---- Overlays & Dialog Renderers ----
@@ -661,6 +721,8 @@ function bootGame() {
     // Boss HP Bar
     const boss = engine.enemies.find((e) => e.isBoss);
     const bossWrap = $('boss-bar-wrap');
+    const playfieldWrap = bossWrap.parentElement;
+    if (playfieldWrap) playfieldWrap.classList.toggle('has-boss', Boolean(boss));
     if (boss) {
       bossWrap.classList.remove('hidden');
       const label = boss.type === 'boss_poll' ? 'GROUP CHAT POLL' : boss.type === 'boss_recovery' ? 'FALSE RECOVERY' : 'MIDNIGHT FOMO SPIKE';
@@ -672,10 +734,35 @@ function bootGame() {
       bossWrap.classList.add('hidden');
     }
 
+    // Next-Wave Intel Pill (shown during prep)
+    const intelPill = $('wave-intel-pill');
+    const showIntel = engine.fsm === 'PLAYING' && engine.wavePhase === 'prep' && !boss;
+    if (playfieldWrap) playfieldWrap.classList.toggle('has-intel', showIntel);
+    if (showIntel) {
+      const intelKey = `${engine.wave}|${engine.getActiveTwistId(engine.wave) || ''}|${engine.mutators.join(',')}`;
+      if (uiState.lastIntelKey !== intelKey) {
+        uiState.lastIntelKey = intelKey;
+        const intel = engine.getWaveIntel(engine.wave);
+        const chips = [];
+        if (intel.hasBoss) chips.push(`<span class="intel-chip intel-boss">BOSS</span>`);
+        if (intel.bio > 0) chips.push(`<span class="intel-chip intel-bio">Bio ${intel.bio}</span>`);
+        if (intel.social > 0) chips.push(`<span class="intel-chip intel-social">Soc ${intel.social}</span>`);
+        if (intel.hybrid > 0) chips.push(`<span class="intel-chip intel-hybrid">Hyb ${intel.hybrid}</span>`);
+        if (intel.air > 0) chips.push(`<span class="intel-chip intel-air">Air ${intel.air}</span>`);
+        if (intel.hasShields) chips.push(`<span class="intel-chip intel-shield">Shield</span>`);
+        intelPill.innerHTML = `<span>W${intel.wave}:</span>${chips.join('')}`;
+      }
+      intelPill.classList.remove('hidden');
+    } else {
+      intelPill.classList.add('hidden');
+    }
+
     // Squad buttons & radial SVG rings
+    const isStandby = engine.wavePhase !== 'active';
     for (const s of SQUAD) {
       const btn = $(`squad-btn-${s.id}`);
       if (!btn) continue;
+      btn.classList.toggle('standby', isStandby);
       const cd = engine.squadCooldowns[s.id] || 0;
       const baseCd = engine.getSquadBaseCooldown(s.id);
       const frac = Math.min(1, cd / baseCd);
@@ -693,25 +780,24 @@ function bootGame() {
         btn.classList.remove('on-cooldown');
       }
       if (s.id === 'daneen') {
-        btn.classList.toggle('combo-pulse', engine.hasanChaosWindow > 0 && cd <= 0);
+        btn.classList.toggle('combo-pulse', engine.hasanChaosWindow > 0 && cd <= 0 && !isStandby);
       }
     }
 
     // Utility strip buttons
     const callBtn = $('btn-call-wave');
-    const isTailReady = engine.wavePhase === 'active' && engine.spawnIndex >= engine.spawnQueue.length;
-    const canEarlyCall =
+    const canCall =
       engine.fsm === 'PLAYING' &&
-      (engine.wavePhase === 'prep' || engine.wavePhase === 'clearing' || isTailReady);
-    callBtn.disabled = !canEarlyCall;
-    callBtn.textContent =
-      engine.wavePhase === 'prep'
-        ? `CALL WAVE ${engine.wave}`
-        : engine.wavePhase === 'clearing'
-          ? `NEXT WAVE ${engine.wave + 1}`
-          : isTailReady
-            ? 'CALL NEXT (+15)'
-            : 'WAVE IN PROGRESS';
+      (engine.wavePhase === 'prep' || engine.wavePhase === 'clearing');
+    callBtn.disabled = !canCall;
+    if (engine.wavePhase === 'prep') {
+      callBtn.textContent = `CALL WAVE ${engine.wave}`;
+    } else if (engine.wavePhase === 'clearing') {
+      callBtn.textContent = `NEXT WAVE ${engine.wave + 1}`;
+    } else {
+      const remaining = Math.max(0, engine.spawnQueue.length - engine.spawnIndex) + engine.enemies.length;
+      callBtn.textContent = `${remaining} FOE${remaining === 1 ? '' : 'S'} LEFT`;
+    }
     $('btn-rules').textContent = `RULES (${engine.cards.length})`;
   }
 
@@ -758,10 +844,25 @@ function bootGame() {
     }
   });
   $('btn-sell-tower').addEventListener('click', () => {
-    if (uiState.selectedTowerId) {
-      engine.sellTower(uiState.selectedTowerId);
+    const uid = uiState.selectedTowerId;
+    if (!uid) return;
+    if (uiState.sellConfirmTowerId === uid) {
+      engine.sellTower(uid);
       closeDrawers();
+      return;
     }
+    clearSellConfirm();
+    uiState.sellConfirmTowerId = uid;
+    uiState.sellConfirmTimer = setTimeout(() => {
+      if (uiState.sellConfirmTowerId === uid) {
+        clearSellConfirm();
+        if (uiState.selectedTowerId === uid && $('inspector-drawer').classList.contains('open')) {
+          renderInspector();
+        }
+      }
+    }, 3000);
+    if (sound) sound.uiTap();
+    renderInspector();
   });
 
   $('btn-call-wave').addEventListener('click', () => {

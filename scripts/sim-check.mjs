@@ -185,64 +185,303 @@ b15.hp = b15.maxHp * 0.25;
 engB.updateEnemies(0.05);
 assert(b15.phase === 3 && b15.countdownTimer > 9, 'Boss 15 Phase 3 countdown sprint must activate <=33%');
 
-// Early-call Warmth bonus & Draft guard
+// The Cut: mid-wave callNextWave blocked (Wave 2 and Wave 15 boss-skip exploit eliminated)
 const engEc = new GameEngine();
 engEc.startNewRun('living_room', 'macro', 0, []);
+assert.equal(engEc.castSquad('hasan'), false, 'Pre-wave squad cast must be blocked during prep');
 engEc.wave = 2;
 engEc.callNextWave();
 engEc.spawnIndex = engEc.spawnQueue.length;
-const wPre = engEc.warmth;
-engEc.callNextWave();
-assert.equal(engEc.fsm, 'DRAFT', 'Early call on Wave 2 tail must open DRAFT without skipping');
-assert(engEc.warmth >= wPre + 15, 'Early call must award +15 Warmth bonus');
-console.log('  All enemy, boss, aura, lane, and early-call assertions passed OK');
+assert.equal(engEc.callNextWave(), false, 'Mid-wave callNextWave on Wave 2 must be blocked');
+engEc.wavePhase = 'clearing';
+assert.equal(engEc.callNextWave(), true, 'Clearing phase callNextWave must advance to DRAFT');
+assert.equal(engEc.fsm, 'DRAFT', 'Cleared Wave 2 must open DRAFT');
 
-console.log('\n=== 8. Simulated Waves 1-15 -> Victory -> Endless 16-17 (Zero NaNs) ===');
-const engSim = new GameEngine();
-engSim.startNewRun('living_room', 'macro', 0, []);
-engSim.warmth = 3200;
-const layout = [
-  ['p2', 'kettle', 'A'],
-  ['p3', 'jammer', 'A'],
-  ['p5', 'nyquil', 'A'],
-  ['p6', 'mortar', 'A'],
-  ['p7', 'blanket', 'B'],
-  ['p1', 'kettle', 'B'],
-  ['p8', 'mortar', 'B'],
-  ['p9', 'jammer', 'B'],
-  ['p10', 'nyquil', 'B'],
-];
-for (const [pid, type, br] of layout) {
-  const tw = engSim.buildTower(pid, type);
-  if (tw) {
-    engSim.upgradeTower(tw.uid);
-    engSim.upgradeTower(tw.uid, br);
+const engW15 = new GameEngine();
+engW15.startNewRun('living_room', 'macro', 0, []);
+engW15.wave = 15;
+engW15.callNextWave();
+engW15.spawnIndex = engW15.spawnQueue.length;
+engW15.spawnEnemy('boss_midnight');
+assert.equal(engW15.callNextWave(), false, 'Wave 15 instant-win early-call exploit must be blocked');
+assert.equal(engW15.fsm, 'PLAYING', 'Wave 15 must remain PLAYING while boss is alive');
+console.log('  All enemy, boss, aura, lane, pre-wave squad, and wave-skip guard assertions passed OK');
+
+console.log('\n=== 8. Audit Fixes: Kettle FPS/Crit, Double Dose, Rain-Date Cap, Crate Lane, Slow Reset, Brian Cap, Blanket & Overclock ===');
+const realRandom = Math.random;
+try {
+  // 8a. Kettle FPS invariance (30 vs 60 vs 120fps) vs bio-resistant text20
+  const dmgByFps = {};
+  for (const fps of [30, 60, 120]) {
+    Math.random = () => 0.99;
+    const ek = new GameEngine();
+    ek.startNewRun('living_room', 'macro', 0, []);
+    const kt = ek.buildTower('p2', 'kettle');
+    const tgt = ek.spawnEnemy('text20');
+    tgt.maxHp = 5000;
+    tgt.hp = 5000;
+    tgt.x = kt.x + 25;
+    tgt.y = kt.y;
+    tgt.dist = 100;
+    const dt = 1 / fps;
+    const ticks = Math.round(4.0 * fps);
+    for (let i = 0; i < ticks; i++) {
+      ek.updateTowers(dt);
+    }
+    dmgByFps[fps] = 5000 - tgt.hp;
   }
+  const vals = Object.values(dmgByFps);
+  const fpsRatio = Math.max(...vals) / Math.min(...vals);
+  console.log(`  Kettle 4s dmg vs text20: 30fps=${dmgByFps[30].toFixed(1)}, 60fps=${dmgByFps[60].toFixed(1)}, 120fps=${dmgByFps[120].toFixed(1)} (ratio=${fpsRatio.toFixed(3)})`);
+  assert(fpsRatio <= 1.08, `Kettle DPS must be FPS-independent, got ratio ${fpsRatio}`);
+  assert(dmgByFps[60] >= 36 && dmgByFps[60] <= 54, `Kettle 4s dmg vs text20 should be ~44.5, got ${dmgByFps[60]}`);
+
+  // 8b. Kettle crit scaling (100% crit vs 0% crit over 2.0s)
+  const critRun = (rVal) => {
+    Math.random = () => rVal;
+    const ec = new GameEngine();
+    ec.startNewRun('living_room', 'improv', 0, []); // 2.0x base crit
+    const kt = ec.buildTower('p2', 'kettle');
+    const tgt = ec.spawnEnemy('fever');
+    tgt.maxHp = 5000;
+    tgt.hp = 5000;
+    tgt.x = kt.x + 20;
+    tgt.y = kt.y;
+    tgt.dist = 100;
+    for (let i = 0; i < 120; i++) ec.updateTowers(1 / 60);
+    return 5000 - tgt.hp;
+  };
+  const critDmg = critRun(0.0);
+  const noCritDmg = critRun(0.99);
+  assert(critDmg / noCritDmg >= 1.95, `Kettle crit dmg should be >=1.95x non-crit, got ${(critDmg / noCritDmg).toFixed(2)}x`);
+  console.log(`  Kettle crit scaling OK (${(critDmg / noCritDmg).toFixed(2)}x)`);
+
+  // 8c. Double Dose applies to burn/mist only, not raw Kettle beam
+  const edd = new GameEngine();
+  edd.startNewRun('living_room', 'macro', 0, []);
+  edd.cards.push('double_dose');
+  const sSlow = edd.spawnEnemy('groggy');
+  sSlow.slowTimer = 2.0;
+  sSlow.slowPct = 0.35;
+  assert(Math.abs(edd.computeDamageMult('bio', sSlow, null, false) - 1.0) < 0.001, 'Double Dose must NOT buff raw unburned Bio beam');
+  assert(Math.abs(edd.computeDamageMult('bio', sSlow, null, true) - 1.45) < 0.001, 'Double Dose MUST buff burn DoT');
+  assert(Math.abs(edd.computeDamageMult('hybrid', sSlow, null, true) - 1.45) < 0.001, 'Double Dose MUST buff NyQuil mist');
+
+  // 8d. Rain-Date boss heal cap (<= 3%)
+  const erd = new GameEngine();
+  erd.startNewRun('living_room', 'macro', 0, []);
+  erd.wave = 15;
+  const boss = erd.spawnEnemy('boss_midnight');
+  boss.hp = boss.maxHp * 0.5;
+  boss.x = 180;
+  boss.y = 200;
+  const rd = erd.spawnEnemy('raindate');
+  rd.x = 185;
+  rd.y = 200;
+  rd.abilityTimer = 0.01;
+  erd.updateEnemies(0.05);
+  const healPct = (boss.hp - boss.maxHp * 0.5) / boss.maxHp;
+  assert(healPct > 0 && healPct <= 0.03, `Rain-Date boss heal must be <= 3%, got ${(healPct * 100).toFixed(2)}%`);
+
+  // 8e. Hasan crate routes to right_hall on bedroom_fort
+  Math.random = () => 0.9; // forces 'crate' roll
+  const ehc = new GameEngine();
+  ehc.startNewRun('bedroom_fort', 'improv', 0, []);
+  ehc.wavePhase = 'active';
+  const rhEnemy = ehc.spawnEnemy('sniffle', 1); // right_hall
+  rhEnemy.dist = 180;
+  ehc.updateEnemies(0.01);
+  ehc.triggerHasanWildcard();
+  assert(ehc.buffs.deliveryCrate && ehc.buffs.deliveryCrate.x > 180, `Crate should target right_hall (x>180), got x=${ehc.buffs.deliveryCrate && ehc.buffs.deliveryCrate.x}`);
+
+  // 8f. Slow & haste reset on expiry
+  const esr = new GameEngine();
+  esr.startNewRun('living_room', 'macro', 0, []);
+  const es = esr.spawnEnemy('sniffle');
+  es.slowTimer = 0.02;
+  es.slowPct = 0.4;
+  es.hasteTimer = 0.02;
+  es.hastePct = 0.3;
+  esr.updateEnemies(0.05);
+  assert.equal(es.slowPct, 0, 'slowPct must reset to 0 on expiry');
+  assert.equal(es.hastePct, 0, 'hastePct must reset to 0 on expiry');
+
+  // 8g. Brian zone cooldown refund cap (3 kills max, excludes Brian)
+  const eb = new GameEngine();
+  eb.startNewRun('living_room', 'macro', 0, []);
+  eb.wavePhase = 'active';
+  eb.castSquad('brian');
+  eb.squadCooldowns.brian = 20;
+  eb.squadCooldowns.sam = 25;
+  eb.squadCooldowns.hasan = 18;
+  eb.squadCooldowns.daneen = 22;
+  const bz = eb.buffs.brianZone;
+  for (let i = 0; i < 10; i++) {
+    const f = eb.spawnEnemy('sniffle');
+    f.x = bz.x;
+    f.y = bz.y;
+    eb.handleEnemyDeath(f);
+  }
+  assert.equal(bz.refundCount, 3, 'Brian zone must cap refunds at 3 kills');
+  assert(Math.abs(eb.squadCooldowns.brian - (20 - 10 * 0.12)) < 0.01, `Brian must not refund himself: got ${eb.squadCooldowns.brian}`);
+  const expectedSam = 25 - 10 * 0.12 - 3 * eb.getSquadBaseCooldown('sam') * 0.12;
+  assert(Math.abs(eb.squadCooldowns.sam - expectedSam) < 0.05, `Sam should get exactly 3x 12% zone refund: expected ${expectedSam.toFixed(2)}, got ${eb.squadCooldowns.sam.toFixed(2)}`);
+
+  // 8h. Blanket Fortress active melee thump + Overclock persistence & refund
+  Math.random = () => 0.99;
+  const ebl = new GameEngine();
+  ebl.startNewRun('living_room', 'macro', 0, []);
+  ebl.warmth = 2000;
+  const bft = ebl.buildTower('p7', 'blanket');
+  const held = ebl.spawnEnemy('fever');
+  held.dist = bft.barricade.dist;
+  ebl.updateEnemies(0.05);
+  assert(bft.barricade.heldEnemyIds.includes(held.uid), 'Ground enemy should be held by Blanket barricade');
+  const hpBeforeThump = held.hp;
+  ebl.updateTowers(0.1);
+  assert(held.hp < hpBeforeThump, 'Blanket Fortress must deal melee thump damage to stalled enemies');
+
+  assert(ebl.upgradeTower(bft.uid) && ebl.upgradeTower(bft.uid, 'A'));
+  const dmgL3 = ebl.getTowerEffectiveStats(bft).damage;
+  assert(ebl.overclockTower(bft.uid) && ebl.overclockTower(bft.uid));
+  assert.equal(bft.overclock, 2, 'Overclock must increment to 2');
+  assert(ebl.getTowerEffectiveStats(bft).damage > dmgL3 * 1.25, 'Overclock +2 must boost damage >= 25%');
+
+  // Verify saveRun / resumeSavedRun preserves overclock via in-memory mock storage
+  const memStore = {};
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (k) => (k in memStore ? memStore[k] : null),
+    setItem: (k, v) => { memStore[k] = String(v); },
+    removeItem: (k) => { delete memStore[k]; },
+  };
+  try {
+    ebl.fsm = 'PLAYING';
+    ebl.saveRun();
+    const eRes = new GameEngine();
+    assert(eRes.resumeSavedRun(), 'resumeSavedRun must succeed');
+    const rBft = eRes.towers.find((t) => t.padId === 'p7');
+    assert.equal(rBft.overclock, 2, 'Overclock level must persist across save/resume');
+    const expRefund = Math.round(bft.totalSpent * 0.75);
+    assert.equal(eRes.getSellRefund(rBft), expRefund, 'Sell refund must include Overclock spend');
+  } finally {
+    if (prevLS === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevLS;
+  }
+  console.log('  Double Dose, Rain-Date cap, crate lane, slow reset, Brian cap, Blanket thump & Overclock save/resume OK');
+} finally {
+  Math.random = realRandom;
 }
-for (let w = 1; w <= 17; w++) {
-  if (w === 16) {
-    assert.equal(engSim.fsm, 'VICTORY_MIDNIGHT', 'Must reach VICTORY_MIDNIGHT after Wave 15');
-    engSim.enterEndlessAfterparty();
-  }
-  engSim.callNextWave();
-  let steps = 0;
-  while (engSim.fsm === 'PLAYING' && engSim.wave === w && steps < 4500) {
-    // Use Hasan->Daneen & Brian periodically like a real player on tough waves
-    if (w >= 10 && engSim.enemies.length >= 3) {
-      if (engSim.squadCooldowns.brian <= 0) engSim.castSquad('brian');
-      if (engSim.squadCooldowns.hasan <= 0 && engSim.squadCooldowns.daneen <= 0) {
-        engSim.castSquad('hasan');
-        engSim.castSquad('daneen');
+
+console.log('\n=== 9. Realistic Starting-Warmth Runs (Waves 1-15 -> Victory -> Endless 16-17, Zero Cheats/NaNs) ===');
+function runRealisticSim(stanceId) {
+  const eng = new GameEngine();
+  eng.startNewRun('living_room', stanceId, 0, []);
+  const buildPlan = [
+    ['p2', 'kettle', 'A'],
+    ['p3', 'jammer', 'A'],
+    ['p6', 'mortar', 'B'],
+    ['p5', 'nyquil', 'A'],
+    ['p7', 'blanket', 'A'],
+    ['p1', 'kettle', 'B'],
+    ['p8', 'mortar', 'A'],
+    ['p9', 'jammer', 'B'],
+    ['p10', 'nyquil', 'B'],
+    ['p4', 'kettle', 'A'],
+  ];
+
+  function spendWarmth() {
+    let spent = true;
+    while (spent) {
+      spent = false;
+      // 1. Build first 4 core towers (including mixed Bio/Social/Hybrid/Slow)
+      if (eng.towers.length < 4) {
+        for (const [pid, type] of buildPlan.slice(0, 4)) {
+          if (eng.towers.some((t) => t.padId === pid)) continue;
+          if (eng.warmth >= eng.getTowerBuildCost(type)) {
+            if (eng.buildTower(pid, type)) { spent = true; break; }
+          }
+        }
+        if (spent) continue;
+      }
+      // 2. Upgrade core towers to L2
+      const l1 = eng.towers.find((t) => t.level === 1);
+      if (l1 && eng.towers.length >= 4 && eng.warmth >= eng.getUpgradeCost(l1)) {
+        if (eng.upgradeTower(l1.uid)) { spent = true; continue; }
+      }
+      // 3. Build remaining pads once core is L2
+      if (eng.towers.length < buildPlan.length) {
+        const nextSpec = buildPlan.find(([pid]) => !eng.towers.some((t) => t.padId === pid));
+        if (nextSpec && eng.warmth >= eng.getTowerBuildCost(nextSpec[1])) {
+          if (eng.buildTower(nextSpec[0], nextSpec[1])) { spent = true; continue; }
+        }
+      }
+      // 4. Upgrade remaining L1 -> L2
+      const anyL1 = eng.towers.find((t) => t.level === 1);
+      if (anyL1 && eng.warmth >= eng.getUpgradeCost(anyL1)) {
+        if (eng.upgradeTower(anyL1.uid)) { spent = true; continue; }
+      }
+      // 5. Branch L2 -> L3
+      const l2 = eng.towers.find((t) => t.level === 2);
+      if (l2) {
+        const spec = buildPlan.find(([pid]) => pid === l2.padId);
+        const br = spec ? spec[2] : 'A';
+        if (eng.warmth >= eng.getUpgradeCost(l2, br)) {
+          if (eng.upgradeTower(l2.uid, br)) { spent = true; continue; }
+        }
+      }
+      // 6. Once all pads are L3, spend surplus Warmth on Overclock (lowest OC first on prime towers)
+      if (eng.towers.length === buildPlan.length && eng.towers.every((t) => t.level === 3)) {
+        const target = [...eng.towers].sort((a, b) => (a.overclock || 0) - (b.overclock || 0))[0];
+        if (target && eng.warmth >= eng.getOverclockCost(target)) {
+          if (eng.overclockTower(target.uid)) { spent = true; continue; }
+        }
       }
     }
-    engSim.step(0.04);
-    assertFiniteCoords(engSim, `wave-${w}-step-${steps}`);
-    if (engSim.fsm === 'DRAFT') engSim.pickDraftCard(engSim.draftOffer[0]);
-    steps++;
   }
-  if (engSim.fsm === 'DRAFT') engSim.pickDraftCard(engSim.draftOffer[0]);
-  assert(engSim.fsm !== 'GAME_OVER', `Full 9-tower + squad run should survive wave ${w}`);
-  console.log(`  Wave ${String(w).padStart(2)} done in ${(steps * 0.04).toFixed(1)}s | HP=${engSim.cozyHP} | Warmth=${Math.round(engSim.warmth)} | Kills=${engSim.stats.kills} | FSM=${engSim.fsm}`);
+
+  for (let w = 1; w <= 17; w++) {
+    if (w === 16) {
+      assert.equal(eng.fsm, 'VICTORY_MIDNIGHT', `[${stanceId}] Must reach VICTORY_MIDNIGHT after Wave 15`);
+      eng.enterEndlessAfterparty();
+    }
+    spendWarmth();
+    eng.callNextWave();
+    let steps = 0;
+    while (eng.fsm === 'PLAYING' && eng.wave === w && eng.wavePhase === 'active' && steps < 4500) {
+      if (eng.enemies.length >= 3) {
+        if (eng.squadCooldowns.brian <= 0) eng.castSquad('brian');
+        if (eng.squadCooldowns.sam <= 0 && w >= 5) eng.castSquad('sam');
+        if (eng.squadCooldowns.hasan <= 0 && eng.squadCooldowns.daneen <= 0 && w >= 4) {
+          eng.castSquad('hasan');
+          eng.castSquad('daneen');
+        }
+      }
+      eng.step(0.04);
+      assertFiniteCoords(eng, `${stanceId}-wave-${w}-step-${steps}`);
+      if (eng.fsm === 'DRAFT') eng.pickDraftCard(eng.draftOffer[0]);
+      steps++;
+    }
+    while (eng.fsm === 'PLAYING' && eng.wave === w && eng.wavePhase === 'clearing' && steps < 4600) {
+      eng.step(0.04);
+      steps++;
+    }
+    if (eng.fsm === 'DRAFT') eng.pickDraftCard(eng.draftOffer[0]);
+    spendWarmth();
+    assert(eng.fsm !== 'GAME_OVER', `[${stanceId}] Realistic run died on wave ${w}`);
+    if (w === 15) {
+      const totalOc = eng.towers.reduce((s, t) => s + (t.overclock || 0), 0);
+      console.log(`  [${stanceId}] W15 CLEAR | HP=${eng.cozyHP} | Warmth=${Math.round(eng.warmth)} | Earned=${eng.stats.totalWarmthEarned} | Combos=${eng.stats.combosTriggered} | TotalOC=${totalOc}`);
+      const maxCombos = stanceId === 'improv' ? 15 : 13;
+      assert(eng.stats.combosTriggered <= maxCombos, `[${stanceId}] Combos runaway check failed: ${eng.stats.combosTriggered} > ${maxCombos}`);
+      assert(totalOc >= 1, `[${stanceId}] Expected at least 1 Overclock stack by W15 clear (late-game Warmth sink), got ${totalOc}`);
+    }
+  }
+  const totalOcEnd = eng.towers.reduce((s, t) => s + (t.overclock || 0), 0);
+  console.log(`  [${stanceId}] W17 END  | HP=${eng.cozyHP} | Warmth=${Math.round(eng.warmth)} | Kills=${eng.stats.kills} | TotalOC=${totalOcEnd} | FSM=${eng.fsm}`);
 }
+
+runRealisticSim('improv');
+runRealisticSim('macro');
 assert(padFailures.length === 0, `Map pad coverage invariant failed: ${padFailures.join(', ')}`);
 console.log('\nALL SIM CHECKS PASSED!');

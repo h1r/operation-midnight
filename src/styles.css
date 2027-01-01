@@ -167,8 +167,8 @@ input:focus-visible {
 }
 
 .hud-title {
-  font-size: 10px;
-  letter-spacing: 0.12em;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
   font-weight: 800;
   color: var(--cream);
   opacity: 0.9;
@@ -198,7 +198,7 @@ input:focus-visible {
 }
 
 .wave-bar {
-  width: 58px;
+  width: 48px;
   height: 4px;
   background: rgba(255, 255, 255, 0.14);
   border-radius: 99px;
@@ -258,12 +258,13 @@ input:focus-visible {
 .hud-right {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
 }
 
 .hud-btn {
-  width: 34px;
-  height: 34px;
+  position: relative;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -274,6 +275,12 @@ input:focus-visible {
   font-weight: 800;
   color: var(--cream);
   transition: transform 90ms ease, background 120ms ease;
+}
+
+.hud-btn::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
 
 .hud-btn:active {
@@ -307,6 +314,51 @@ input:focus-visible {
   touch-action: none;
 }
 
+/* Next-Wave Intel Pill (prep phase) */
+.wave-intel-pill {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(18, 26, 38, 0.92);
+  border: 1px solid rgba(244, 201, 93, 0.45);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--cream);
+  pointer-events: none;
+  z-index: 10;
+  white-space: nowrap;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.wave-intel-pill.hidden {
+  display: none;
+}
+
+.intel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.intel-bio { background: rgba(91, 214, 178, 0.22); color: #79f2cf; }
+.intel-social { background: rgba(57, 189, 248, 0.22); color: #81d4fa; }
+.intel-hybrid { background: rgba(210, 168, 247, 0.22); color: #e4c6ff; }
+.intel-air { background: rgba(255, 183, 77, 0.22); color: #ffd180; }
+.intel-shield { background: rgba(129, 212, 250, 0.2); color: #b3e5fc; }
+.intel-boss { background: rgba(242, 108, 108, 0.28); color: #ffab91; border: 1px solid rgba(242, 108, 108, 0.55); }
+
 /* Banter & Achievement Toasts */
 .banter-toast {
   position: absolute;
@@ -324,8 +376,16 @@ input:focus-visible {
   pointer-events: none;
   opacity: 0;
   transform: translateY(-14px) scale(0.96);
-  transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1), top 160ms ease;
   z-index: 14;
+}
+
+.playfield-wrap.has-intel .banter-toast {
+  top: 36px;
+}
+
+.playfield-wrap.has-boss .banter-toast {
+  top: 48px;
 }
 
 .banter-toast.visible {
@@ -387,15 +447,15 @@ input:focus-visible {
 
 .banner-pill {
   position: absolute;
-  top: 52%;
+  top: 28%;
   left: 50%;
   transform: translate(-50%, -50%) scale(0.9);
-  padding: 10px 18px;
+  padding: 7px 14px;
   border-radius: 16px;
   background: rgba(20, 29, 43, 0.92);
   border: 2px solid var(--gold);
   color: var(--gold-bright);
-  font-size: 17px;
+  font-size: 13.5px;
   font-weight: 900;
   letter-spacing: 0.05em;
   text-align: center;
@@ -405,7 +465,7 @@ input:focus-visible {
   opacity: 0;
   transition: opacity 240ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 15;
-  max-width: 88%;
+  max-width: 90%;
 }
 
 .banner-pill.visible {
@@ -415,7 +475,7 @@ input:focus-visible {
 
 .ach-toast {
   position: absolute;
-  bottom: 10px;
+  bottom: 78px;
   left: 50%;
   transform: translate(-50%, 16px);
   display: flex;
@@ -444,12 +504,13 @@ input:focus-visible {
 /* Boss Mini Header inside playfield top when boss active */
 .boss-bar-wrap {
   position: absolute;
-  bottom: 8px;
-  left: 14px;
-  right: 14px;
+  top: 6px;
+  bottom: auto;
+  left: 12px;
+  right: 12px;
   padding: 5px 10px;
   border-radius: 10px;
-  background: rgba(18, 26, 38, 0.9);
+  background: rgba(18, 26, 38, 0.92);
   border: 1px solid rgba(255, 183, 77, 0.55);
   pointer-events: none;
   z-index: 11;
@@ -535,6 +596,18 @@ input:focus-visible {
   opacity: 0.72;
 }
 
+.squad-btn.standby {
+  opacity: 0.88;
+}
+
+.squad-btn.standby .portrait-ring {
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
+}
+
+.squad-btn.standby .portrait-img {
+  border-color: rgba(244, 201, 93, 0.45);
+}
+
 .portrait-ring {
   position: relative;
   width: 62px;
@@ -547,12 +620,18 @@ input:focus-visible {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
-.squad-btn.ready .portrait-ring {
+.squad-btn.ready:not(.standby) .portrait-ring {
   box-shadow: 0 0 14px rgba(244, 201, 93, 0.42), 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
 .squad-btn.combo-pulse .portrait-ring {
-  animation: comboPulse 0.65s ease-in-out infinite alternate;
+  box-shadow: 0 0 20px rgba(255, 224, 130, 0.95), 0 0 6px #ffe082;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .squad-btn.combo-pulse .portrait-ring {
+    animation: comboPulse 0.65s ease-in-out infinite alternate;
+  }
 }
 
 @keyframes comboPulse {
@@ -659,7 +738,7 @@ input:focus-visible {
 
 .util-btn {
   flex: 1;
-  min-height: 36px;
+  min-height: 44px;
   padding: 6px 10px;
   border-radius: 10px;
   font-size: 11.5px;
@@ -733,8 +812,9 @@ input:focus-visible {
 }
 
 .drawer-close {
-  width: 28px;
-  height: 28px;
+  position: relative;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.1);
   color: var(--cream);
@@ -743,6 +823,12 @@ input:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.drawer-close::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
 }
 
 .build-grid {
@@ -941,6 +1027,22 @@ input:focus-visible {
 .inspector-btn.sell-btn {
   border-color: rgba(242, 108, 108, 0.45);
   color: #ffb3b3;
+}
+
+.inspector-btn.sell-btn.confirming {
+  background: rgba(214, 65, 65, 0.34);
+  border-color: #ff8a80;
+  color: #ffe2e0;
+  box-shadow: 0 0 12px rgba(242, 108, 108, 0.4);
+}
+
+.inspector-btn.overclock-btn {
+  border-color: #ffe082;
+  background: linear-gradient(180deg, rgba(244, 201, 93, 0.3), rgba(168, 118, 22, 0.32));
+}
+
+.inspector-btn.hidden {
+  display: none;
 }
 
 /* ---- FULL-SCREEN OVERLAYS (Title, Loadout, Victory, Game Over) ---- */

@@ -430,10 +430,10 @@ export const TOWERS = Object.freeze({
     cost: 75,
     l2Cost: 65,
     range: 92,
-    damage: 19, // DPS (beam ticks every frame)
+    damage: 16, // DPS (beam ticks every frame)
     fireRate: 1.0,
     tagline: 'Ramping steam beam (+80% / 2.5s); melts frost armor',
-    l2Desc: '+35% DPS, +12% range',
+    l2Desc: '+60% DPS, +12% range',
     branches: {
       A: { id: 'A', name: 'Throat Coat Infuser', cost: 145, shortDesc: '3s steam burn (35% DPS/s); blocks Deep Chill slow' },
       B: { id: 'B', name: 'Whistle Overpressure', cost: 155, shortDesc: 'Every 4.0s blasts piercing steam lance down angle' },
@@ -447,12 +447,12 @@ export const TOWERS = Object.freeze({
     cost: 85,
     l2Cost: 75,
     range: 116,
-    damage: 25,
+    damage: 21,
     fireRate: 0.72,
     splashRadius: 54,
     projectileSpeed: 210,
     tagline: 'Arcing Canada Dry splash bottle (54px AoE)',
-    l2Desc: '+30% dmg, +15% splash, faster arc',
+    l2Desc: '+55% dmg, +8% rate, +15% splash',
     branches: {
       A: { id: 'A', name: 'Flat-Soda Sticky Spill', cost: 150, shortDesc: '3.5s puddle: 30% slow & +25% Bio dmg taken' },
       B: { id: 'B', name: 'Shaken 2-Liter Barrage', cost: 165, shortDesc: 'Splits into 3 mini-bursts (45% dmg) + knockback' },
@@ -466,12 +466,12 @@ export const TOWERS = Object.freeze({
     cost: 75,
     l2Cost: 65,
     range: 86,
-    damage: 11,
+    damage: 10,
     fireRate: 1 / 1.8, // pulse every 1.8s
     slowPct: 0.35,
     slowDuration: 2.2,
     tagline: 'Pulse every 1.8s: 35% slow; blocks Groggy splits',
-    l2Desc: '42% slow, +18% radius, 1.5s pulse',
+    l2Desc: '42% slow, +45% mist dmg, +18% radius, 1.5s pulse',
     branches: {
       A: { id: 'A', name: 'ZzzQuil Stasis', cost: 145, shortDesc: 'Every 3rd pulse sleeps enemies 1.2s (interrupts)' },
       B: { id: 'B', name: 'DayQuil Overclock', cost: 155, shortDesc: 'Aura grants +22% attack speed to nearby towers' },
@@ -485,13 +485,13 @@ export const TOWERS = Object.freeze({
     cost: 70,
     l2Cost: 65,
     range: 98,
-    damage: 16,
+    damage: 14,
     fireRate: 0.92,
     chainCount: 3,
     chainFalloff: 0.15,
     silenceDuration: 2.0,
     tagline: 'Chain zaps 3 targets; silences abilities 2.0s',
-    l2Desc: '4 targets, +30% dmg, +15% range',
+    l2Desc: '4 targets, +50% dmg, +15% range',
     branches: {
       A: { id: 'A', name: 'Airplane Mode EMP', cost: 150, shortDesc: 'Every 3rd shot EMP: strips shields, 2x vs Drones' },
       B: { id: 'B', name: 'Auto-Reply Bot', cost: 155, shortDesc: '35% chance Social walks backward 1.4s' },
@@ -505,16 +505,16 @@ export const TOWERS = Object.freeze({
     cost: 80,
     l2Cost: 70,
     range: 78,
-    damage: 9,
+    damage: 8,
     fireRate: 0.75,
     barricadeCap: 3,
-    barricadeHP: 110,
+    barricadeHP: 180,
     requiresNearPath: true,
-    tagline: 'Pillow barricade stalls 3 ground foes; blocks chill',
-    l2Desc: 'Holds 5 foes, +60% HP, wider insulation',
+    tagline: 'Pillow barricade stalls & thumps 3 foes; blocks chill',
+    l2Desc: 'Holds 5 foes, +75% HP, +55% dmg, wider insulation',
     branches: {
       A: { id: 'A', name: 'Weighted Blanket Crush', cost: 155, shortDesc: 'Every 3.5s slams stalled foes for 14% HP + stun' },
-      B: { id: 'B', name: 'Command Nest', cost: 140, shortDesc: '+20% range to nearby towers & +28 Warmth/wave' },
+      B: { id: 'B', name: 'Command Nest', cost: 140, shortDesc: '+20% range to nearby towers & +40 Warmth/wave' },
     },
   },
 });
@@ -574,7 +574,7 @@ export const ENEMIES = Object.freeze({
   },
   boss_midnight: {
     id: 'boss_midnight', name: 'MIDNIGHT FOMO SPIKE', channel: 'hybrid',
-    baseHP: 924, speed: 19, reward: 200, leakDamage: 20, radius: 22, armor: 0.20, isBoss: true, bossWave: 15,
+    baseHP: 1300, speed: 19, reward: 200, leakDamage: 20, radius: 22, armor: 0.20, isBoss: true, bossWave: 15,
     desc: 'Final Boss: Frost Shield -> FOMO bursts -> 10s Ball Drop countdown sprint',
   },
 });
@@ -809,7 +809,7 @@ export const SQUAD = Object.freeze([
   {
     id: 'brian', name: 'Brian', fullName: 'Brian Savran', abilityName: 'Optimal Line',
     cooldown: 22, color: '#F4C95D',
-    shortDesc: '6s gold focus zone: +40% crit, kills refund 15% squad CDs.',
+    shortDesc: '6s gold focus zone: +40% crit; up to 3 kills refund 12% teammate CDs.',
     banter: [
       'Statistically, staying horizontal was always the EV+ play.',
       'Tighten the chokepoint. Let the math work.',

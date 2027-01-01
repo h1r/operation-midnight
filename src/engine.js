@@ -345,6 +345,7 @@ export class GameEngine {
         kills: t.kills,
         totalDamage: Math.round(t.totalDamage),
         specialCounter: t.specialCounter || 0,
+        overclock: t.overclock || 0,
         barricadeHp: t.barricade ? t.barricade.hp : null,
       })),
       enemies: this.enemies.map((e) => ({ ...e })),
@@ -424,6 +425,7 @@ export class GameEngine {
         y: pad ? pad.y : st.y,
         level: st.level || 1,
         branch: st.branch || null,
+        overclock: Number(st.overclock) || 0,
         targetPriority: st.targetPriority || 'first',
         totalSpent: st.totalSpent || TOWERS[st.type].cost,
         kills: st.kills || 0,
@@ -433,6 +435,7 @@ export class GameEngine {
         recoil: 0,
         beamTargetId: null,
         beamRampTime: 0,
+        beamTickAccum: 0.15,
         specialCounter: st.specialCounter || 0,
         chillTimer: 0,
         chillFactor: 0,
@@ -512,6 +515,14 @@ export class GameEngine {
     return Math.round(cost);
   }
 
+  getOverclockCost(tw) {
+    let cost = 200 + (tw.overclock || 0) * 120;
+    if (this.hasCard('sams_spreadsheet')) cost *= 0.82;
+    if (this.mutators.includes('tight_quarters')) cost *= 0.75;
+    if (this.wavePhase === 'active' && this.getActiveTwistId() === 'low_battery') cost *= 1.15;
+    return Math.round(cost);
+  }
+
   getSellRefund(tw) {
     const pct = this.hasCard('bulk_ginger_ale') ? 0.9 : 0.75;
     return Math.round(tw.totalSpent * pct);
@@ -536,6 +547,7 @@ export class GameEngine {
       y: pad.y,
       level: 1,
       branch: null,
+      overclock: 0,
       targetPriority: type === 'jammer' ? 'social' : type === 'kettle' ? 'bio' : 'first',
       totalSpent: cost,
       kills: 0,
@@ -545,6 +557,7 @@ export class GameEngine {
       recoil: 0,
       beamTargetId: null,
       beamRampTime: 0,
+      beamTickAccum: 0.15,
       specialCounter: 0,
       chillTimer: 0,
       chillFactor: 0,
@@ -578,6 +591,7 @@ export class GameEngine {
   }
 
   upgradeTower(towerUid, branch = null) {
+    if (branch === 'overclock') return this.overclockTower(towerUid);
     const tw = this.towers.find((t) => t.uid === towerUid);
     if (!tw) return false;
     if (tw.level === 1 && !branch) {
@@ -607,6 +621,29 @@ export class GameEngine {
     this.spawnRing(tw.x, tw.y, 34, 'rgba(255,224,130,ALPHA)', 'rgba(244,201,93,0.18)', 0.42, 2.5);
     this.spawnFloater(tw.x, tw.y - 20, tw.level === 3 ? `BRANCH ${tw.branch}!` : 'LVL 2!', '#FFE082', 11);
     this.checkPharmacyMonopoly();
+    if (this.sound) this.sound.build();
+    this.onStateChange();
+    return true;
+  }
+
+  overclockTower(towerUid) {
+    const tw = this.towers.find((t) => t.uid === towerUid);
+    if (!tw || tw.level !== 3) return false;
+    const cost = this.getOverclockCost(tw);
+    if (this.warmth < cost) return false;
+    this.warmth -= cost;
+    tw.totalSpent += cost;
+    tw.overclock = (tw.overclock || 0) + 1;
+
+    if (tw.type === 'blanket' && tw.barricade) {
+      const eff = this.getTowerEffectiveStats(tw);
+      const ratio = tw.barricade.maxHp > 0 ? tw.barricade.hp / tw.barricade.maxHp : 1;
+      tw.barricade.maxHp = eff.barricadeHP;
+      tw.barricade.hp = Math.round(eff.barricadeHP * Math.max(0.65, ratio));
+    }
+
+    this.spawnRing(tw.x, tw.y, 38, 'rgba(255,224,130,ALPHA)', 'rgba(244,201,93,0.22)', 0.45, 2.8);
+    this.spawnFloater(tw.x, tw.y - 20, `OVERCLOCK +${tw.overclock}!`, '#FFE082', 11);
     if (this.sound) this.sound.build();
     this.onStateChange();
     return true;
@@ -665,34 +702,53 @@ export class GameEngine {
 
     if (tw.level >= 2) {
       if (tw.type === 'kettle') {
-        damage *= 1.35;
+        damage *= 1.6;
         range *= 1.12;
       } else if (tw.type === 'mortar') {
-        damage *= 1.3;
+        damage *= 1.55;
+        fireRate *= 1.08;
         splashRadius *= 1.15;
       } else if (tw.type === 'nyquil') {
+        damage *= 1.45;
         slowPct = 0.42;
         range *= 1.18;
         fireRate = 1 / 1.5;
       } else if (tw.type === 'jammer') {
         chainCount = 4;
-        damage *= 1.3;
+        damage *= 1.5;
         range *= 1.15;
       } else if (tw.type === 'blanket') {
+        damage *= 1.55;
         barricadeCap = 5;
-        barricadeHP = Math.round(barricadeHP * 1.6);
+        barricadeHP = Math.round(barricadeHP * 1.75);
         range *= 1.18;
       }
     }
 
     if (tw.level === 3 && tw.branch) {
-      if (tw.type === 'mortar' && tw.branch === 'A') damage *= 1.12;
+      if (tw.type === 'mortar' && tw.branch === 'A') damage *= 1.1;
       if (tw.type === 'mortar' && tw.branch === 'B') damage *= 1.1;
-      if (tw.type === 'kettle' && tw.branch === 'A') damage *= 1.15;
-      if (tw.type === 'kettle' && tw.branch === 'B') damage *= 1.12;
-      if (tw.type === 'jammer' && tw.branch === 'A') damage *= 1.15;
-      if (tw.type === 'nyquil' && tw.branch === 'A') slowPct = 0.48;
-      if (tw.type === 'blanket' && tw.branch === 'A') barricadeHP = Math.round(barricadeHP * 1.25);
+      if (tw.type === 'kettle' && tw.branch === 'A') damage *= 1.1;
+      if (tw.type === 'kettle' && tw.branch === 'B') damage *= 1.1;
+      if (tw.type === 'jammer' && tw.branch === 'A') damage *= 1.1;
+      if (tw.type === 'jammer' && tw.branch === 'B') damage *= 1.1;
+      if (tw.type === 'nyquil' && tw.branch === 'A') {
+        slowPct = 0.48;
+        damage *= 1.1;
+      }
+      if (tw.type === 'nyquil' && tw.branch === 'B') damage *= 1.1;
+      if (tw.type === 'blanket' && tw.branch === 'A') {
+        barricadeHP = Math.round(barricadeHP * 1.25);
+        damage *= 1.15;
+      }
+    }
+
+    const oc = tw.overclock || 0;
+    if (oc > 0) {
+      damage *= 1 + 0.15 * oc;
+      fireRate *= 1 + 0.05 * oc;
+      if (tw.type === 'blanket') barricadeHP = Math.round(barricadeHP * (1 + 0.25 * oc));
+      if (tw.type === 'nyquil') slowPct = Math.min(0.62, slowPct + 0.02 * oc);
     }
 
     // House Rules cards
@@ -740,20 +796,51 @@ export class GameEngine {
     return { range, damage, fireRate, splashRadius, chainCount, slowPct, slowDuration, barricadeCap, barricadeHP };
   }
 
+  getWaveIntel(waveNum = this.wave) {
+    const def = getWaveDef(waveNum);
+    const twist = this.getActiveTwistId(waveNum);
+    const meltdown = this.mutators.includes('group_chat_meltdown');
+    let bio = 0;
+    let social = 0;
+    let hybrid = 0;
+    let air = 0;
+    let hasBoss = false;
+    let bossName = null;
+    let hasShields = false;
+
+    for (const grp of def.groups) {
+      const eDef = ENEMIES[grp.enemy];
+      if (!eDef) continue;
+      let count = grp.count;
+      if (meltdown && eDef.channel === 'social') {
+        count = Math.max(count + 1, Math.round(count * 1.4));
+      }
+      if (eDef.channel === 'bio') bio += count;
+      else if (eDef.channel === 'social') social += count;
+      else hybrid += count;
+      if (eDef.airborne) air += count;
+      if (eDef.isBoss) {
+        hasBoss = true;
+        bossName = eDef.name;
+      }
+      if ((grp.shieldPct && grp.shieldPct > 0) || (meltdown && eDef.channel === 'social') || grp.enemy === 'boss_midnight') {
+        hasShields = true;
+      }
+    }
+
+    if (twist === 'early_fireworks') {
+      social += 4;
+      air += 4;
+    }
+
+    return { wave: waveNum, bio, social, hybrid, air, hasBoss, bossName, hasShields };
+  }
+
   // ---- Wave Control ----
 
   callNextWave() {
     if (this.fsm !== 'PLAYING') return false;
-    if (this.wavePhase === 'active') {
-      // Allow early bonus only during wave tail (all enemies spawned)
-      if (this.spawnIndex < this.spawnQueue.length) return false;
-      this.warmth += 15;
-      this.stats.totalWarmthEarned += 15;
-      this.spawnFloater(180, 140, 'EARLY CALL +15', '#FFE082', 12);
-      this.finishWave();
-      if (this.fsm !== 'PLAYING') return true;
-      return this.startCurrentWave();
-    }
+    if (this.wavePhase === 'active') return false;
     if (this.wavePhase === 'clearing') {
       this.finishWave();
       if (this.fsm !== 'PLAYING') return true;
@@ -833,7 +920,7 @@ export class GameEngine {
 
     // Command Nest bonus Warmth
     const nests = this.towers.filter((t) => t.type === 'blanket' && t.branch === 'B').length;
-    if (nests > 0) clearGain += nests * 28;
+    if (nests > 0) clearGain += nests * 40;
 
     // Early Bedtime Dividend 10% interest (max +60)
     if (this.hasCard('early_bedtime_div')) {
@@ -1050,6 +1137,7 @@ export class GameEngine {
 
   castSquad(id) {
     if (this.fsm !== 'PLAYING') return false;
+    if (this.wavePhase !== 'active') return false;
     if (this.squadCooldowns[id] > 0) return false;
     const member = getSquadMember(id);
     const cd = this.getSquadBaseCooldown(id);
@@ -1069,7 +1157,7 @@ export class GameEngine {
         const p = this.mapDef.pads.find((x) => x.prime) || this.mapDef.pads[0];
         if (p) best = { x: p.x, y: p.y, count: 0 };
       }
-      this.buffs.brianZone = { x: best.x, y: best.y, radius: 68, timer: 6.0 };
+      this.buffs.brianZone = { x: best.x, y: best.y, radius: 68, timer: 6.0, refundCount: 0 };
       this.spawnRing(best.x, best.y, 72, 'rgba(255,224,130,ALPHA)', 'rgba(244,201,93,0.16)', 0.55, 2.5);
       if (this.sound) this.sound.squadCast();
       this.onBanter({ speakers: ['brian'], name: 'Brian', line, combo: false });
@@ -1150,10 +1238,21 @@ export class GameEngine {
       }
       this.onBanner('SECOND-WIND HYPE!', 1.5);
     } else {
-      const pathLut = this.pathLuts[this.mapDef.paths[0].id];
-      const targetEnemy = this.enemies[0];
-      const pt = targetEnemy
-        ? samplePath(pathLut, clamp(targetEnemy.dist + 38, 40, pathLut.total - 50))
+      const ground = this.enemies.filter((e) => !e.isAir && e.hp > 0);
+      let chosen = null;
+      let bestScore = -1;
+      for (const e of ground) {
+        const near = ground.filter((o) => dist2D(e.x, e.y, o.x, o.y) <= 72).length;
+        const score = near * 1000 + e.dist;
+        if (score > bestScore) {
+          bestScore = score;
+          chosen = e;
+        }
+      }
+      const laneId = chosen && this.pathLuts[chosen.pathId] ? chosen.pathId : this.mapDef.paths[0].id;
+      const pathLut = this.pathLuts[laneId];
+      const pt = chosen
+        ? samplePath(pathLut, clamp(chosen.dist + 38, 40, pathLut.total - 50))
         : samplePath(pathLut, pathLut.total * 0.48);
       this.buffs.deliveryCrate = { x: pt.x, y: pt.y, armed: true };
       this.onBanner('SURPRISE DELIVERY DROP!', 1.5);
@@ -1321,9 +1420,9 @@ export class GameEngine {
     return mult;
   }
 
-  applyDamage(enemy, rawDmg, towerChannel, sourceTower = null, allowCrit = true, isSpecial = false) {
+  applyDamage(enemy, rawDmg, towerChannel, sourceTower = null, allowCrit = true, isSpecial = false, isBurnOrMist = false) {
     if (!enemy || enemy.hp <= 0) return 0;
-    let dmg = rawDmg * this.computeDamageMult(towerChannel, enemy, sourceTower, false);
+    let dmg = rawDmg * this.computeDamageMult(towerChannel, enemy, sourceTower, isBurnOrMist);
 
     // Crit check
     let isCrit = false;
@@ -1349,7 +1448,7 @@ export class GameEngine {
       }
     }
 
-    dmg = Math.max(0.5, dmg);
+    if (dmg <= 0) return 0;
     enemy.undamagedTimer = 0;
     enemy.hitFlash = 0.08;
 
@@ -1367,7 +1466,7 @@ export class GameEngine {
     this.stats.damageDealt += dmg;
     if (sourceTower) sourceTower.totalDamage += dmg;
 
-    if (isCrit || isSpecial || (Math.random() < 0.24 && rawDmg >= 8)) {
+    if (isCrit || isSpecial || (Math.random() < 0.22 && rawDmg >= 4.5)) {
       const col = isCrit ? '#FFE082' : towerChannel === 'bio' ? '#79F2CF' : towerChannel === 'social' ? '#81D4FA' : '#F3E7D3';
       this.spawnFloater(
         enemy.x + (Math.random() - 0.5) * 10,
@@ -1388,11 +1487,7 @@ export class GameEngine {
     for (const e of [...this.enemies]) {
       if (e.hp <= 0) continue;
       if (dist2D(cx, cy, e.x, e.y) <= radius + e.radius) {
-        if (isMist) {
-          this.applyDamage(e, rawDmg * (e.slowTimer > 0 && this.hasCard('double_dose') ? 1.45 : 1), channel, sourceTower, false);
-        } else {
-          this.applyDamage(e, rawDmg, channel, sourceTower, true);
-        }
+        this.applyDamage(e, rawDmg, channel, sourceTower, !isMist, false, isMist);
       }
     }
   }
@@ -1422,17 +1517,19 @@ export class GameEngine {
     this.warmth += reward;
     this.stats.totalWarmthEarned += reward;
 
-    // Squad Momentum cooldown acceleration on kills
+    // Squad Momentum cooldown acceleration on kills (capped per Brian zone, excludes Brian)
     const inBrianZone =
       this.buffs.brianZone &&
       this.buffs.brianZone.timer > 0 &&
       dist2D(enemy.x, enemy.y, this.buffs.brianZone.x, this.buffs.brianZone.y) <= this.buffs.brianZone.radius;
-    const flatRefundPct = inBrianZone ? 0.15 : 0;
-    const killBonusSec = this.hasCard('squad_synergy') ? 0.45 : 0.25;
+    const canZoneRefund = inBrianZone && (this.buffs.brianZone.refundCount || 0) < 3;
+    if (canZoneRefund) this.buffs.brianZone.refundCount = (this.buffs.brianZone.refundCount || 0) + 1;
+    const killBonusSec = this.hasCard('squad_synergy') ? 0.2 : 0.12;
     for (const id of ['brian', 'sam', 'hasan', 'daneen']) {
       if (this.squadCooldowns[id] > 0) {
         const base = this.getSquadBaseCooldown(id);
-        this.squadCooldowns[id] = Math.max(0, this.squadCooldowns[id] - killBonusSec - base * flatRefundPct);
+        const zoneBonus = canZoneRefund && id !== 'brian' ? base * 0.12 : 0;
+        this.squadCooldowns[id] = Math.max(0, this.squadCooldowns[id] - killBonusSec - zoneBonus);
       }
     }
 
@@ -1640,7 +1737,10 @@ export class GameEngine {
 
     for (const tw of this.towers) {
       if (tw.recoil > 0) tw.recoil = Math.max(0, tw.recoil - dt * 5);
-      if (tw.chillTimer > 0) tw.chillTimer = Math.max(0, tw.chillTimer - dt);
+      if (tw.chillTimer > 0) {
+        tw.chillTimer = Math.max(0, tw.chillTimer - dt);
+        if (tw.chillTimer === 0) tw.chillFactor = 0;
+      }
 
       const eff = this.getTowerEffectiveStats(tw);
 
@@ -1663,9 +1763,13 @@ export class GameEngine {
             target.armor = Math.max(0, target.armor - dt * 0.14);
           }
 
-          // Continuous steam beam dmg
-          const hitDmg = dps * dt * (target.slowTimer > 0 && this.hasCard('double_dose') ? 1.45 : 1);
-          this.applyDamage(target, hitDmg, 'bio', tw, Math.random() < dt * 2.5);
+          // Continuous steam beam dmg on fixed 0.25s accumulator (FPS-independent, crits scale properly)
+          const KETTLE_TICK = 0.25;
+          tw.beamTickAccum = (tw.beamTickAccum || 0) + dt;
+          while (tw.beamTickAccum >= KETTLE_TICK && target.hp > 0) {
+            tw.beamTickAccum -= KETTLE_TICK;
+            this.applyDamage(target, dps * KETTLE_TICK, 'bio', tw, true, false, false);
+          }
 
           // Branch A: Throat Coat Infuser burn DoT
           if (tw.branch === 'A' && target.hp > 0) {
@@ -1699,7 +1803,7 @@ export class GameEngine {
               this.beams.push({ kind: 'lance', x1: tw.x, y1: tw.y, x2: ex, y2: ey, life: 0.28, maxLife: 0.28 });
               for (const e of [...this.enemies]) {
                 if (pointToSegDist(e.x, e.y, tw.x, tw.y, ex, ey) <= e.radius + 10) {
-                  this.applyDamage(e, eff.damage * 2.1, 'bio', tw, true, true);
+                  this.applyDamage(e, eff.damage * 2.4, 'bio', tw, true, true);
                 }
               }
             }
@@ -1707,6 +1811,7 @@ export class GameEngine {
         } else {
           tw.beamTargetId = null;
           tw.beamRampTime = 0;
+          tw.beamTickAccum = Math.min(tw.beamTickAccum || 0, 0.15);
         }
         continue;
       }
@@ -1716,10 +1821,34 @@ export class GameEngine {
       if (tw.type === 'blanket') {
         if (tw.barricade && tw.barricade.hp <= 0) {
           tw.barricade.respawnTimer += dt;
-          if (tw.barricade.respawnTimer >= 5.5) {
+          if (tw.barricade.respawnTimer >= 4.0) {
             tw.barricade.respawnTimer = 0;
-            tw.barricade.hp = Math.round(tw.barricade.maxHp * 0.55);
+            tw.barricade.hp = Math.round(tw.barricade.maxHp * 0.6);
           }
+        }
+        // Active pillow-thump attack against stalled enemies
+        if (tw.barricade && tw.barricade.hp > 0 && tw.cooldown <= 0 && tw.barricade.heldEnemyIds.length > 0) {
+          tw.cooldown = 1 / eff.fireRate;
+          tw.recoil = 0.8;
+          for (const eid of [...tw.barricade.heldEnemyIds]) {
+            const e = this.enemies.find((x) => x.uid === eid && x.hp > 0);
+            if (e) {
+              this.applyDamage(e, eff.damage, 'hybrid', tw, true, false, false);
+            }
+          }
+          for (let p = 0; p < 2; p++) {
+            this.spawnParticle(
+              tw.barricade.x + (Math.random() - 0.5) * 16,
+              tw.barricade.y + (Math.random() - 0.5) * 10,
+              (Math.random() - 0.5) * 28,
+              -12 - Math.random() * 14,
+              2.6,
+              '#F2DCC0',
+              0.38,
+              false
+            );
+          }
+          if (this.sound) this.sound.blanketThud();
         }
         // Branch A: Weighted Blanket Crush every 3.5s
         if (tw.branch === 'A' && tw.barricade && tw.barricade.hp > 0) {
@@ -1727,11 +1856,12 @@ export class GameEngine {
           if (tw.specialCounter >= 3.5 && tw.barricade.heldEnemyIds.length > 0) {
             tw.specialCounter = 0;
             this.spawnRing(tw.barricade.x, tw.barricade.y, 34, 'rgba(186,148,255,ALPHA)', 'rgba(112,88,130,0.22)', 0.4, 2.5);
+            const bossCap = 110 * (1 + 0.15 * (tw.overclock || 0));
             for (const eid of [...tw.barricade.heldEnemyIds]) {
               const e = this.enemies.find((x) => x.uid === eid);
               if (e) {
                 e.stunTimer = Math.max(e.stunTimer, 0.6);
-                const crushDmg = e.isBoss ? Math.min(85, e.maxHp * 0.05) : e.maxHp * 0.14;
+                const crushDmg = e.isBoss ? Math.min(bossCap, e.maxHp * 0.05) : e.maxHp * 0.14;
                 this.applyDamage(e, crushDmg, 'hybrid', tw, false, true);
               }
             }
@@ -1787,8 +1917,7 @@ export class GameEngine {
           if (isStasisPulse) {
             e.stunTimer = Math.max(e.stunTimer, 1.2);
           }
-          const mistDmg = eff.damage * (e.slowTimer > 0 && this.hasCard('double_dose') ? 1.45 : 1);
-          this.applyDamage(e, mistDmg, 'hybrid', tw, false);
+          this.applyDamage(e, eff.damage, 'hybrid', tw, false, false, true);
         }
         if (this.sound) this.sound.mistShimmer();
       } else if (tw.type === 'jammer') {
@@ -1903,17 +2032,22 @@ export class GameEngine {
       if (!e || e.hp <= 0) continue;
 
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
-      if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+      if (e.slowTimer > 0) {
+        e.slowTimer = Math.max(0, e.slowTimer - dt);
+        if (e.slowTimer === 0) e.slowPct = 0;
+      }
       if (e.sodaAmpTimer > 0) e.sodaAmpTimer = Math.max(0, e.sodaAmpTimer - dt);
       if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
       if (e.silenceTimer > 0) e.silenceTimer = Math.max(0, e.silenceTimer - dt);
       if (e.reverseTimer > 0) e.reverseTimer = Math.max(0, e.reverseTimer - dt);
-      if (e.hasteTimer > 0) e.hasteTimer = Math.max(0, e.hasteTimer - dt);
+      if (e.hasteTimer > 0) {
+        e.hasteTimer = Math.max(0, e.hasteTimer - dt);
+        if (e.hasteTimer === 0) e.hastePct = 0;
+      }
       if (e.burnTimer > 0) {
         e.burnTimer = Math.max(0, e.burnTimer - dt);
         const src = e.burnSourceId ? this.towers.find((t) => t.uid === e.burnSourceId) : null;
-        const bMult = e.slowTimer > 0 && this.hasCard('double_dose') ? 1.45 : 1;
-        this.applyDamage(e, e.burnDps * bMult * dt, 'bio', src, false);
+        this.applyDamage(e, e.burnDps * dt, 'bio', src, false, false, true);
         if (e.hp <= 0) continue;
       }
 
@@ -2010,7 +2144,8 @@ export class GameEngine {
             this.spawnRing(e.x, e.y, 58, 'rgba(255,183,77,ALPHA)', 'rgba(255,183,77,0.12)', 0.4, 2);
             for (const o of this.enemies) {
               if (dist2D(e.x, e.y, o.x, o.y) <= 58) {
-                o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.1);
+                const healAmt = o.isBoss ? o.maxHp * 0.025 : o.maxHp * 0.1;
+                o.hp = Math.min(o.maxHp, o.hp + healAmt);
                 o.hasteTimer = Math.max(o.hasteTimer, 2.0);
                 o.hastePct = Math.max(o.hastePct, 0.25);
               }
